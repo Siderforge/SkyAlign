@@ -161,5 +161,5 @@ Sky brightness for your location comes from David Lorenz's Light Pollution Atlas
 ## Eclipses, 3D view and comets (v14)
 
 - Sun and Moon positions (topocentric) and the eclipse search use astronomy-engine v2.1.19 by Don Cross (github.com/cosinekitty/astronomy), MIT License — `lib/astronomy.browser.min.js`.
-- 3D surface maps in `img/tex3d/`: Solar System Scope (solarsystemscope.com/textures), CC BY 4.0, based on NASA mission data; downloaded from Wikimedia Commons. Star surfaces in the 3D view are an artist's impression tinted by colour index.
+- 3D surface maps in `img/tex3d/`: Solar System Scope (solarsystemscope.com/textures), CC BY 4.0, based on NASA mission data; downloaded from Wikimedia Commons. Star surfaces in the 3D view are procedural (granulation sized by luminosity class, tinted by colour index) — an artist's impression.
 - Comet tail image: Comet Lovejoy photographed from the International Space Station by Expedition 30 commander Dan Burbank, 21 Dec 2011 (NASA, public domain), cut out and cleaned for Sky Align (`img/comet_tail.webp`). Comae, the corona and Earth's-shadow colours are drawn procedurally.

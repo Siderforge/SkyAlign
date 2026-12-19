@@ -2523,7 +2523,7 @@ const V3_CFG = {
 };
 const can3D = o => !!o && ((V3_CFG[o.id] && (o.kind === 'planet' || o.kind === 'moon' || o.kind === 'sun')) || (o.kind === 'star' && o.bv != null));
 const V3_FS = `precision highp float;
-uniform vec2 uRes;uniform mat3 uM;uniform float uDist,uB,uRing,uEmit,uTime,uAtm,uLS,uHasTex,uRaw;uniform vec3 uL,uTint,uAtmC;
+uniform vec2 uRes;uniform mat3 uM;uniform float uDist,uB,uRing,uEmit,uTime,uAtm,uLS,uHasTex,uRaw,uGran;uniform vec3 uL,uTint,uAtmC;
 uniform sampler2D uTex,uRingT;
 const float PI=3.14159265;
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
@@ -2532,6 +2532,11 @@ float vn(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
   return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),
              mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z);}
 float fbm(vec3 p){float a=.5,s=0.;for(int i=0;i<5;i++){s+=a*vn(p);p*=2.03;a*=.5;}return s;}
+// convection cells (granulation): 3-D Voronoi on the surface, the cell centres drifting slowly so the surface boils
+vec2 vor(vec3 p,float t){vec3 i=floor(p),f=fract(p);float d1=8.,d2=8.;
+  for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++)for(int z=-1;z<=1;z++){vec3 g=vec3(float(x),float(y),float(z));float h=h3(i+g);
+    vec3 o=.5+.38*sin(t*(.25+.2*h)+6.283*vec3(h,h3(i+g+7.1),h3(i+g+3.7)));float d=length(g+o-f);
+    if(d<d1){d2=d1;d1=d;}else if(d<d2)d2=d;}return vec2(d1,d2);}
 bool hitS(vec3 ro,vec3 rd,out float t){vec3 s=vec3(1.,1./uB,1.);vec3 o=ro*s,d=rd*s;float a=dot(d,d),b=dot(o,d),c=dot(o,o)-1.;float h=b*b-a*c;t=0.;if(h<0.)return false;t=(-b-sqrt(h))/a;return t>0.;}
 vec4 ringAt(vec3 p){float r=length(p.xz);if(r<1.239||r>2.27)return vec4(0.);return texture2D(uRingT,vec2((r-1.239)/1.031,.5));}
 void main(){
@@ -2539,11 +2544,16 @@ void main(){
   vec3 ro=uM*vec3(0.,0.,uDist),rd=uM*normalize(vec3(p*.42,-1.)),L=normalize(uM*uL);
   vec2 g=floor(gl_FragCoord.xy/1.5);float st=hash(g);
   vec3 col=vec3(.004,.006,.014)+(st>.997?vec3(.15+.85*pow(hash(g+7.),5.)):vec3(0.));
-  if(uEmit>0.){float tc=max(-dot(ro,rd),0.);vec3 cpt=ro+rd*tc;float dm=length(cpt);if(dm>1.){col+=uTint*(exp(-(dm-1.)*2.6)*.5+exp(-(dm-1.)*11.)*.7);
-    // prominences: wisps of glowing gas standing above the limb, fixed to the rotating surface
-    if(uRaw>0.){float hh=dm-1.;vec3 dir=cpt/dm;float site=smoothstep(.5,.7,fbm(dir*2.3+3.1));
-      float fil=fbm(dir*11.+vec3(0.,hh*26.,0.)+uTime*.03);float pr=smoothstep(.5,.72,fil)*site*exp(-hh*hh/(.0045+.006*site))*smoothstep(0.,.004,hh);
-      col+=vec3(1.,.38,.26)*pr*2.2;}}}
+  if(uEmit>0.){float tc=max(-dot(ro,rd),0.);vec3 cpt=ro+rd*tc;float dm=length(cpt);if(dm>1.){float hh=dm-1.;vec3 dir=cpt/dm;
+    col+=uTint*(exp(-hh*3.2)*.22+exp(-hh*14.)*.38)*(uRaw>0.?.8:1.);
+    if(uRaw>0.){
+      // chromosphere: a ragged rim of spicules hugging the limb
+      float sp=fbm(dir*60.+uTime*.05);col+=vec3(1.,.42,.1)*exp(-hh/(.006+.01*sp))*.9;
+      // prominences: arches and plumes of gas at a few active sites, fixed to the rotating surface
+      float site=smoothstep(.56,.66,fbm(dir*2.1+3.1));
+      vec3 q=dir*7.+vec3(0.,hh*14.,0.);float fil=fbm(q+fbm(q*1.7+uTime*.02)*1.3);
+      float ridge=1.-abs(fil*2.-1.05);float pr=pow(clamp(ridge,0.,1.),6.)*site*exp(-hh/(.035+.05*site))*smoothstep(.0,.01,hh);
+      col+=mix(vec3(1.,.4,.06),vec3(1.,.72,.3),pr)*pr*1.9;}}}
   float tS;bool hs=hitS(ro,rd,tS);
   float tR=1e9;vec4 rc=vec4(0.);
   if(uRing>0.&&abs(rd.y)>1e-5){float t=-ro.y/rd.y;if(t>0.){vec3 q=ro+rd*t;rc=ringAt(q);if(rc.a>0.){tR=t;float ts;float lit=hitS(q+L*1e-3,L,ts)?.06:1.;float face=(L.y*rd.y<0.)?1.:.3;rc.rgb*=lit*face*1.1;}}}
@@ -2552,8 +2562,24 @@ void main(){
     vec3 u=normalize(qs);float lon=atan(u.x,u.z),lat=asin(clamp(u.y,-1.,1.));
     vec3 base=uHasTex>0.?texture2D(uTex,vec2(lon/(2.*PI)+.5,.5-lat/PI)).rgb:vec3(.7);
     float mu=max(dot(n,-rd),0.);vec3 c;
-    if(uEmit>0.){float ld=.6+.4*pow(mu,.5);float fl=.94+.06*sin(uTime*.9+base.r*30.+base.g*17.);
-      vec3 b2=pow(base,vec3(.7));vec3 rawc=min(pow(base,vec3(.75))*1.55,vec3(1.));c=mix(uTint*ld*fl*(.25+1.15*dot(rawc,vec3(.25,.55,.2))),min(pow(base,vec3(.75))*ld*1.55*fl,vec3(1.)),uRaw);c=min(c*1.02,vec3(1.));c=mix(c,uTint*1.05,pow(1.-mu,5.)*.55);}
+    if(uEmit>0.){
+      if(uRaw>0.){
+        // the Sun, toned like an SDO extreme-ultraviolet picture: deep orange with darker filaments and bright active regions
+        float l=dot(base,vec3(.35,.45,.2));float ld=.55+.45*pow(mu,.45);
+        float spot=smoothstep(.22,.08,l);   // keep the sunspots from the map
+        l=mix(l,.62*fbm(u*24.+uTime*.02)+.38*fbm(u*95.-uTime*.03)+.1,.62)*(1.-.75*spot);float act=smoothstep(.6,1.,l);vec3 ramp=mix(vec3(.4,.09,.02),vec3(1.,.48,.1),smoothstep(.25,.72,l));ramp=mix(ramp,vec3(1.,.78,.4),act*.8);
+        c=ramp*ld*(.92+.08*sin(uTime*.6+l*25.));c=mix(c,vec3(1.,.5,.12),pow(1.-mu,6.)*.5);
+      }else{
+        // other stars: granulation scaled to the star - a few huge boiling cells on a supergiant, fine grain on a dwarf
+        float ld=.45+.55*pow(mu,.5);
+        float k=uGran<4.?.62:uGran<10.?.42:.13;k*=mix(1.,.55,smoothstep(.95,.75,uTint.r));   // hot, compact stars: calmer surface
+        vec3 pg=u*uGran;pg+=(vec3(fbm(pg*.7+1.3),fbm(pg*.7+7.9),fbm(pg*.7+4.4))-.5)*1.5;   // warped so the cells are irregular plumes, not tiles
+        vec2 v=vor(pg,uTime*.35);float cell=1.-smoothstep(.0,1.1,v.x);float lane=smoothstep(0.,.7,v.y-v.x);
+        float det=fbm(u*uGran*4.+uTime*.08);float big=fbm(u*2.2+uTime*.015);
+        float lum=1.-k+k*(.45*cell+.35*lane+.2*det)*1.6;lum*=(.85+.3*big*k*2.);
+        c=uTint*ld*lum*.95+mix(uTint,vec3(1.),.45)*pow(cell,3.)*.4*k*ld;c=mix(c,c*vec3(1.06,.9,.82),(1.-mu)*.8);c=min(c,vec3(1.));
+      }
+    }
     else{float dif=dot(n,L);float sh=dif>0.?(uLS>0.?1.7*dif/(dif+mu+.05):pow(dif,.85)):0.;
       if(uRing>0.&&abs(L.y)>1e-4){float t2=-q.y/L.y;if(t2>0.){vec4 rr=ringAt(q+L*t2);sh*=1.-.85*rr.a;}}
       c=base*(sh*1.12+.018);
@@ -2581,7 +2607,7 @@ function v3Init() {
   gl.linkProgram(pr); gl.useProgram(pr);
   const bf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
   const al = gl.getAttribLocation(pr, 'a'); gl.enableVertexAttribArray(al); gl.vertexAttribPointer(al, 2, gl.FLOAT, false, 0, 0);
-  ['uRes', 'uM', 'uDist', 'uB', 'uRing', 'uEmit', 'uTime', 'uAtm', 'uLS', 'uHasTex', 'uRaw', 'uL', 'uTint', 'uAtmC', 'uTex', 'uRingT'].forEach(n => V3.u[n] = gl.getUniformLocation(pr, n));
+  ['uRes', 'uM', 'uDist', 'uB', 'uRing', 'uEmit', 'uTime', 'uAtm', 'uLS', 'uHasTex', 'uRaw', 'uGran', 'uL', 'uTint', 'uAtmC', 'uTex', 'uRingT'].forEach(n => V3.u[n] = gl.getUniformLocation(pr, n));
   V3.gl = gl; V3.cv = cv;
   // a 1x1 grey texture so the samplers are never unbound
   V3.blank = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, V3.blank); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([180, 180, 180, 0]));
@@ -2625,17 +2651,27 @@ function v3Tex(name, cb) {
     im.src = (window.TEX3D && TEX3D[name]) || ('img/tex3d/' + name + '.webp');
   });
 }
+// supergiants have a few giant convection cells, giants dozens, dwarfs like the Sun millions (drawn as fine grain)
+function starGran(o) {
+  const m = (o.sp || '').match(/(Ia0|Iab|Ia|Ib|III|II|IV|V|I)/), cls = m ? m[1] : '';
+  if (/^I(a0|ab|a|b)?$/.test(cls)) return 2.6;
+  if (cls === 'III' || cls === 'II') return 7;
+  if (cls === 'IV' || cls === 'V') return 26;
+  const M = o.dist ? o.mag - 5 * Math.log10(o.dist / 32.6) : 3;   // absolute magnitude when there is no luminosity class
+  return M < -4 ? 2.6 : M < 0.5 && o.bv > 0.6 ? 7 : 22;
+}
 function open3D(o) {
   if (!can3D(o) || !v3Init()) { toast(_T('이 기기에서는 3D 보기를 쓸 수 없어요')); return; }
-  const star = o.kind === 'star', cfg = star ? { tex: 'sun', emit: 1, tilt: 15 } : V3_CFG[o.id];
+  const star = o.kind === 'star', cfg = star ? { tex: null, emit: 1, tilt: 15 } : V3_CFG[o.id];
   V3.o = o; V3.cfg = cfg; V3.yaw = 0.6; V3.pitch = 0.2; V3.dist = cfg.ring ? 5.4 : 3.2; V3.idle = 0; V3.texOK = null; V3.ringOK = null;
   V3.tint = star ? BV_COL[bvIdx(o.bv)].match(/\w\w/g).map(h => parseInt(h, 16) / 255) : cfg.tint || [1, 1, 1];
   if (star) { const m = Math.max(...V3.tint); V3.tint = V3.tint.map(x => x / m); }
+  V3.gran = star ? starGran(o) : 20;
   $('#v3Name').textContent = o.ko || o.en || '';
   const src = star ? _T('별 표면은 이 별의 색(분광형)에 맞춰 그린 상상도예요.') : o.kind === 'sun' ? _T('태양 표면: Solar System Scope (CC BY 4.0) · 흑점 배치는 예시예요') : _T('표면 지도: Solar System Scope (CC BY 4.0), NASA 자료 기반');
   $('#v3Hint').innerHTML = `${_T('드래그해서 돌려 보고, 두 손가락이나 휠로 확대해 보세요')}<br><span style="opacity:.7">${src}</span>`;
   V3.el.style.display = 'block';
-  v3Tex(cfg.tex, t => { V3.texOK = t; });
+  if (cfg.tex) v3Tex(cfg.tex, t => { V3.texOK = t; });
   if (cfg.ring) v3Tex('rings', t => { V3.ringOK = t; });
   if (!history.state || history.state.page !== 'view3d') history.pushState({ page: 'view3d', depth: ((history.state && history.state.depth) || 0) + 1 }, '');
   cancelAnimationFrame(V3.raf); V3.last = performance.now(); V3.raf = requestAnimationFrame(v3Frame);
@@ -2661,7 +2697,7 @@ function v3Frame(now) {
   const B = V3.o.kind === 'star' ? 0 : (BODY[V3.o.id] ? BODY[V3.o.id][1] : 0);
   gl.uniform2f(u.uRes, w, h); gl.uniform1f(u.uDist, V3.dist); gl.uniform1f(u.uB, 1 - B);
   gl.uniform1f(u.uRing, cfg.ring && V3.ringOK ? 1 : 0); gl.uniform1f(u.uEmit, cfg.emit ? 1 : 0); gl.uniform1f(u.uTime, now / 1000);
-  gl.uniform1f(u.uAtm, cfg.atm || 0); gl.uniform1f(u.uLS, cfg.ls ? 1 : 0); gl.uniform1f(u.uHasTex, V3.texOK ? 1 : 0); gl.uniform1f(u.uRaw, V3.o.kind === 'sun' ? 1 : 0);
+  gl.uniform1f(u.uAtm, cfg.atm || 0); gl.uniform1f(u.uLS, cfg.ls ? 1 : 0); gl.uniform1f(u.uHasTex, V3.texOK ? 1 : 0); gl.uniform1f(u.uRaw, V3.o.kind === 'sun' ? 1 : 0); gl.uniform1f(u.uGran, V3.gran || 20);
   gl.uniform3fv(u.uL, norm([-0.75, 0.32, 0.62])); gl.uniform3fv(u.uTint, V3.tint); gl.uniform3fv(u.uAtmC, cfg.atmC || [1, 1, 1]);
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, V3.texOK || V3.blank); gl.uniform1i(u.uTex, 0);
   gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, V3.ringOK || V3.blank); gl.uniform1i(u.uRingT, 1);
