@@ -6,6 +6,11 @@
 <meta name="theme-color" content="#05070f">
 <meta name="description" content="Sky Align: 폰을 하늘에 맞추면 별과 행성, 별자리를 알려주는 웹 전자성도">
 <title>Sky Align · 전자성도</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="img/icon-192.png">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%2305070f'/%3E%3Ccircle cx='32' cy='32' r='21' fill='none' stroke='%237cf5d1' stroke-width='3' stroke-dasharray='4 5'/%3E%3Cline x1='14' y1='44' x2='50' y2='20' stroke='%23ffc46b' stroke-width='2.5'/%3E%3Ccircle cx='20' cy='40' r='4' fill='%23e8ecff'/%3E%3Ccircle cx='32' cy='32' r='5.5' fill='%237cf5d1'/%3E%3Ccircle cx='44' cy='24' r='3' fill='%23ffc46b'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -414,7 +419,6 @@ body.hassel .nextchip{opacity:.0;pointer-events:none}
 <script src="data/cmphoto.js"></script>
 <script src="data/names_i18n.js"></script>
 <script src="data/i18n.js"></script>
-<script src="data/lp_kr.js"></script>
 <script src="data/stars_ext_index.js"></script>
 <script>
 /* ================= languages ================= */
@@ -2279,11 +2283,14 @@ async function lpGunzip(buf) {
   const out = new Response(new Blob([buf]).stream().pipeThrough(ds));
   return new Int8Array(await out.arrayBuffer());
 }
+let lpKrP = null;
+const lpKr = () => window.LP_TILES ? Promise.resolve() : (lpKrP = lpKrP || new Promise(res => { const s = document.createElement('script'); s.src = 'data/lp_kr.js'; s.onload = s.onerror = res; document.head.appendChild(s); }));
 async function lpTile(x, y) {
   const k = x + '_' + y;
   if (LP_CACHE[k]) return LP_CACHE[k];
   const p = (async () => {
     let buf = null;
+    if (x >= 60 && x <= 63 && y >= 19 && y <= 21) await lpKr();
     const b64 = window.LP_TILES && window.LP_TILES[k];
     if (b64) buf = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
     else {
@@ -2523,7 +2530,7 @@ const V3_CFG = {
 };
 const can3D = o => !!o && ((V3_CFG[o.id] && (o.kind === 'planet' || o.kind === 'moon' || o.kind === 'sun')) || (o.kind === 'star' && o.bv != null));
 const V3_FS = `precision highp float;
-uniform vec2 uRes;uniform mat3 uM;uniform float uDist,uB,uRing,uEmit,uTime,uAtm,uLS,uHasTex,uRaw,uGran;uniform vec3 uL,uTint,uAtmC;
+uniform vec2 uRes;uniform mat3 uM;uniform float uDist,uB,uRing,uEmit,uTime,uAtm,uLS,uHasTex,uRaw,uGran,uBump;uniform vec3 uL,uTint,uAtmC;
 uniform sampler2D uTex,uRingT;
 const float PI=3.14159265;
 float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
@@ -2532,6 +2539,8 @@ float vn(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
   return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),
              mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z);}
 float fbm(vec3 p){float a=.5,s=0.;for(int i=0;i<5;i++){s+=a*vn(p);p*=2.03;a*=.5;}return s;}
+// relief of a lumpy supergiant: a few huge rising plumes bulge out of the surface
+float hgt(vec3 d){return fbm(d*uGran*.9+vec3(0.,0.,uTime*.02))-.5;}
 // convection cells (granulation): 3-D Voronoi on the surface, the cell centres drifting slowly so the surface boils
 vec2 vor(vec3 p,float t){vec3 i=floor(p),f=fract(p);float d1=8.,d2=8.;
   for(int x=-1;x<=1;x++)for(int y=-1;y<=1;y++)for(int z=-1;z<=1;z++){vec3 g=vec3(float(x),float(y),float(z));float h=h3(i+g);
@@ -2544,7 +2553,7 @@ void main(){
   vec3 ro=uM*vec3(0.,0.,uDist),rd=uM*normalize(vec3(p*.42,-1.)),L=normalize(uM*uL);
   vec2 g=floor(gl_FragCoord.xy/1.5);float st=hash(g);
   vec3 col=vec3(.004,.006,.014)+(st>.997?vec3(.15+.85*pow(hash(g+7.),5.)):vec3(0.));
-  if(uEmit>0.){float tc=max(-dot(ro,rd),0.);vec3 cpt=ro+rd*tc;float dm=length(cpt);if(dm>1.){float hh=dm-1.;vec3 dir=cpt/dm;
+  if(uEmit>0.){float tc=max(-dot(ro,rd),0.);vec3 cpt=ro+rd*tc;float dm=length(cpt);if(dm>1.-uBump*2.2){float hh=max(dm-1.,0.);vec3 dir=cpt/dm;
     col+=uTint*(exp(-hh*3.2)*.22+exp(-hh*14.)*.38)*(uRaw>0.?.8:1.);
     if(uRaw>0.){
       // chromosphere: a ragged rim of spicules hugging the limb
@@ -2554,14 +2563,21 @@ void main(){
       vec3 q=dir*7.+vec3(0.,hh*14.,0.);float fil=fbm(q+fbm(q*1.7+uTime*.02)*1.3);
       float ridge=1.-abs(fil*2.-1.05);float pr=pow(clamp(ridge,0.,1.),6.)*site*exp(-hh/(.035+.05*site))*smoothstep(.0,.01,hh);
       col+=mix(vec3(1.,.4,.06),vec3(1.,.72,.3),pr)*pr*1.9;}}}
-  float tS;bool hs=hitS(ro,rd,tS);
+  float tS;bool hs=hitS(ro,rd,tS);vec3 nB=vec3(0.);
+  if(uBump>0.){                       // ray-march the bumpy surface between radius 1+uBump and 1-uBump
+    float b2=dot(ro,rd),c2=dot(ro,ro)-(1.+uBump)*(1.+uBump),h2=b2*b2-c2;hs=false;
+    if(h2>0.){float t=-b2-sqrt(h2),tEnd=-b2+sqrt(h2),dt=(tEnd-t)/48.;
+      for(int i=0;i<48;i++){vec3 pp=ro+rd*t;float r=length(pp);if(r<1.+uBump*2.*hgt(pp/r)){hs=true;tS=t;break;}t+=dt;}
+      if(hs){for(int j=0;j<5;j++){dt*=.5;vec3 pp=ro+rd*(tS-dt);float r=length(pp);if(r<1.+uBump*2.*hgt(pp/r))tS-=dt;}
+        vec3 pp=normalize(ro+rd*tS),ta=normalize(cross(pp,vec3(0.,1.,.01))),tb=cross(pp,ta);float e=.02,h0=hgt(pp);
+        nB=normalize(pp-uBump*2.*((hgt(normalize(pp+ta*e))-h0)*ta+(hgt(normalize(pp+tb*e))-h0)*tb)/e);}}}
   float tR=1e9;vec4 rc=vec4(0.);
   if(uRing>0.&&abs(rd.y)>1e-5){float t=-ro.y/rd.y;if(t>0.){vec3 q=ro+rd*t;rc=ringAt(q);if(rc.a>0.){tR=t;float ts;float lit=hitS(q+L*1e-3,L,ts)?.06:1.;float face=(L.y*rd.y<0.)?1.:.3;rc.rgb*=lit*face*1.1;}}}
   if(hs){
-    vec3 q=ro+rd*tS,qs=q*vec3(1.,1./uB,1.),n=normalize(q*vec3(1.,1./(uB*uB),1.));
+    vec3 q=ro+rd*tS,qs=q*vec3(1.,1./uB,1.),n=uBump>0.?nB:normalize(q*vec3(1.,1./(uB*uB),1.));
     vec3 u=normalize(qs);float lon=atan(u.x,u.z),lat=asin(clamp(u.y,-1.,1.));
     vec3 base=uHasTex>0.?texture2D(uTex,vec2(lon/(2.*PI)+.5,.5-lat/PI)).rgb:vec3(.7);
-    float mu=max(dot(n,-rd),0.);vec3 c;
+    float mu=max(dot(n,-rd),0.);if(uBump>0.)mu=mix(.35,1.,mu);vec3 c;
     if(uEmit>0.){
       if(uRaw>0.){
         // the Sun, toned like an SDO extreme-ultraviolet picture: deep orange with darker filaments and bright active regions
@@ -2577,6 +2593,7 @@ void main(){
         vec2 v=vor(pg,uTime*.35);float cell=1.-smoothstep(.0,1.1,v.x);float lane=smoothstep(0.,.7,v.y-v.x);
         float det=fbm(u*uGran*4.+uTime*.08);float big=fbm(u*2.2+uTime*.015);
         float lum=1.-k+k*(.45*cell+.35*lane+.2*det)*1.6;lum*=(.85+.3*big*k*2.);
+        if(uBump>0.){float hb=hgt(u);lum*=.75+.9*clamp(hb+.5,0.,1.);}
         c=uTint*ld*lum*.95+mix(uTint,vec3(1.),.45)*pow(cell,3.)*.4*k*ld;c=mix(c,c*vec3(1.06,.9,.82),(1.-mu)*.8);c=min(c,vec3(1.));
       }
     }
@@ -2607,7 +2624,7 @@ function v3Init() {
   gl.linkProgram(pr); gl.useProgram(pr);
   const bf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, bf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
   const al = gl.getAttribLocation(pr, 'a'); gl.enableVertexAttribArray(al); gl.vertexAttribPointer(al, 2, gl.FLOAT, false, 0, 0);
-  ['uRes', 'uM', 'uDist', 'uB', 'uRing', 'uEmit', 'uTime', 'uAtm', 'uLS', 'uHasTex', 'uRaw', 'uGran', 'uL', 'uTint', 'uAtmC', 'uTex', 'uRingT'].forEach(n => V3.u[n] = gl.getUniformLocation(pr, n));
+  ['uRes', 'uM', 'uDist', 'uB', 'uRing', 'uEmit', 'uTime', 'uAtm', 'uLS', 'uHasTex', 'uRaw', 'uGran', 'uBump', 'uL', 'uTint', 'uAtmC', 'uTex', 'uRingT'].forEach(n => V3.u[n] = gl.getUniformLocation(pr, n));
   V3.gl = gl; V3.cv = cv;
   // a 1x1 grey texture so the samplers are never unbound
   V3.blank = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, V3.blank); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([180, 180, 180, 0]));
@@ -2654,11 +2671,11 @@ function v3Tex(name, cb) {
 // supergiants have a few giant convection cells, giants dozens, dwarfs like the Sun millions (drawn as fine grain)
 function starGran(o) {
   const m = (o.sp || '').match(/(Ia0|Iab|Ia|Ib|III|II|IV|V|I)/), cls = m ? m[1] : '';
-  if (/^I(a0|ab|a|b)?$/.test(cls)) return 2.6;
+  if (/^I(a0|ab|a|b)?$/.test(cls)) return 1.7;
   if (cls === 'III' || cls === 'II') return 7;
   if (cls === 'IV' || cls === 'V') return 26;
   const M = o.dist ? o.mag - 5 * Math.log10(o.dist / 32.6) : 3;   // absolute magnitude when there is no luminosity class
-  return M < -4 ? 2.6 : M < 0.5 && o.bv > 0.6 ? 7 : 22;
+  return M < -4 ? 1.7 : M < 0.5 && o.bv > 0.6 ? 7 : 22;
 }
 function open3D(o) {
   if (!can3D(o) || !v3Init()) { toast(_T('이 기기에서는 3D 보기를 쓸 수 없어요')); return; }
@@ -2685,7 +2702,8 @@ function close3D(fromPop) {
 function v3Frame(now) {
   const gl = V3.gl, u = V3.u, cfg = V3.cfg, cv = V3.cv, dt = Math.min(64, now - V3.last); V3.last = now;
   if (now > V3.idle) V3.yaw += dt * (cfg.emit ? 0.00006 : 0.00012);   // slow turn on its own when left alone
-  const dpr = Math.min(devicePixelRatio || 1, 2), w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
+  const dragging = now < V3.idle - 3500, heavy = V3.gran && V3.gran < 10;
+  const dpr = Math.min(devicePixelRatio || 1, heavy ? (dragging ? 1 : 1.4) : (dragging ? 1.25 : 2)), w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
   if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
   gl.viewport(0, 0, w, h);
   // camera -> body: undo the user's tilt, the axial tilt, then the spin
@@ -2697,7 +2715,7 @@ function v3Frame(now) {
   const B = V3.o.kind === 'star' ? 0 : (BODY[V3.o.id] ? BODY[V3.o.id][1] : 0);
   gl.uniform2f(u.uRes, w, h); gl.uniform1f(u.uDist, V3.dist); gl.uniform1f(u.uB, 1 - B);
   gl.uniform1f(u.uRing, cfg.ring && V3.ringOK ? 1 : 0); gl.uniform1f(u.uEmit, cfg.emit ? 1 : 0); gl.uniform1f(u.uTime, now / 1000);
-  gl.uniform1f(u.uAtm, cfg.atm || 0); gl.uniform1f(u.uLS, cfg.ls ? 1 : 0); gl.uniform1f(u.uHasTex, V3.texOK ? 1 : 0); gl.uniform1f(u.uRaw, V3.o.kind === 'sun' ? 1 : 0); gl.uniform1f(u.uGran, V3.gran || 20);
+  gl.uniform1f(u.uAtm, cfg.atm || 0); gl.uniform1f(u.uLS, cfg.ls ? 1 : 0); gl.uniform1f(u.uHasTex, V3.texOK ? 1 : 0); gl.uniform1f(u.uRaw, V3.o.kind === 'sun' ? 1 : 0); gl.uniform1f(u.uGran, V3.gran || 20); gl.uniform1f(u.uBump, V3.gran && V3.gran < 4 ? 0.075 : V3.gran && V3.gran < 10 ? 0.012 : 0);
   gl.uniform3fv(u.uL, norm([-0.75, 0.32, 0.62])); gl.uniform3fv(u.uTint, V3.tint); gl.uniform3fv(u.uAtmC, cfg.atmC || [1, 1, 1]);
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, V3.texOK || V3.blank); gl.uniform1i(u.uTex, 0);
   gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, V3.ringOK || V3.blank); gl.uniform1i(u.uRingT, 1);
@@ -2915,8 +2933,9 @@ function loop(now) {
   if (sel && (sel.kind === 'sat' || lapse) && now - lastSelRedraw > 200) { dirty = true; lastSelRedraw = now; } // moving targets
   const moving = ptrs.size > 0 || anim || lapse || alignOn;
   if (moving) { interacting = 1; lastMove = now; } else if (interacting && now - lastMove > 180) { interacting = 0; dirty = true; } // full-quality redraw once it settles
-  if (cloudOn && !dirty && now - lastCloud > 120 && !document.querySelector('.page.open')) drawClouds(); // let the clouds drift
-  if (dirty && !document.querySelector('.page.open')) { draw(); dirty = false; updateNextChip(); }
+  const covered = pageOpen || open3DNow();   // a page or the 3D view hides the chart: don't spend the battery on it
+  if (cloudOn && !dirty && now - lastCloud > 120 && !covered) drawClouds(); // let the clouds drift
+  if (dirty && !covered) { draw(); dirty = false; updateNextChip(); }
   drawReticle(now);
   requestAnimationFrame(loop);
 }
@@ -2953,14 +2972,16 @@ let toastT; function toast(s) { const t = $('#toast'); t.textContent = s; t.clas
 
 /* ================= pages ================= */
 const PAGES = { search: renderSearch, tonight: renderTonight, calendar: renderCalendar, menu: renderMenu, log: renderLog };
+let pageOpen = false;
 function openPage(name) {
-  closePanels();
+  closePanels(); pageOpen = true;
   $$('.page').forEach(p => p.classList.toggle('open', p.id === 'page-' + name));
   $$('.dock [data-page]').forEach(b => b.classList.toggle('active', b.dataset.page === name));
   if (PAGES[name]) PAGES[name]();
   if (!history.state || history.state.page !== name) history.pushState({ page: name, depth: ((history.state && history.state.depth) || 0) + 1 }, '');
 }
 function closePages() {
+  pageOpen = false;
   $$('.page').forEach(p => p.classList.remove('open')); logEdit = null;
   $$('.dock [data-page]').forEach(b => b.classList.remove('active'));
   dirty = true;
@@ -3409,7 +3430,7 @@ let lastDetail = null, dTab = 'info';
 function openDetail(o, fromPop) {
   lastDetail = o; dTab = dTab || 'info';
   closePanels();
-  $$('.page').forEach(p => p.classList.toggle('open', p.id === 'page-detail'));
+  pageOpen = true; $$('.page').forEach(p => p.classList.toggle('open', p.id === 'page-detail'));
   $$('.dock [data-page]').forEach(b => b.classList.remove('active'));
   if (!fromPop) history.pushState({ page: 'detail', depth: ((history.state && history.state.depth) || 0) + 1 }, '');
   renderDetail();
@@ -3608,6 +3629,9 @@ setInterval(() => { if (S.weather) loadWeather(); }, 30 * 60000);
 })();
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => dirty = true);
 requestAnimationFrame(loop);
+
+// install as an app and keep working offline (only over https, e.g. GitHub Pages)
+if ('serviceWorker' in navigator && location.protocol === 'https:') addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => { }));
 
 </script>
 </body>

@@ -1,0 +1,15 @@
+{
+  "name": "SkyAlign",
+  "short_name": "SkyAlign",
+  "description": "휴대폰을 하늘에 맞추면 별자리를 알려 주는 전자성도",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#04060d",
+  "theme_color": "#04060d",
+  "icons": [
+    { "src": "img/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "img/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
