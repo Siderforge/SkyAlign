@@ -1298,7 +1298,7 @@ function renderSphere(id, D, J, e, withRings) {
       let sh;
       const mu = Math.max(0, dot(n, o));
       if (!g.sdir) sh = 0.45 + 0.55 * Math.pow(mu, 0.6);
-      else { const mu0 = dot(n, g.sdir); sh = mu0 > 0 ? (id === 'moon' || id === 'mercury' ? 2 * mu0 / (mu0 + mu + 1e-3) * 0.9 : Math.pow(mu0, 0.8)) : 0; sh += id === 'moon' ? 0.045 : 0.01; }
+      else { const mu0 = dot(n, g.sdir); sh = mu0 > 0 ? (id === 'moon' || id === 'mercury' ? 2 * mu0 / (mu0 + mu + 1e-3) * 0.9 : Math.pow(mu0, 0.8)) : 0; sh += id === 'moon' ? 0 : 0.01; }
       if (withRings && g.sdir && dot(n, g.sdir) > 0 && Math.abs(sP) > 1e-3) { // ring shadow on the globe
         const t2 = -dot(R, g.P) / sP; if (t2 > 0) { const Rr = [R[0] + t2 * g.sdir[0], R[1] + t2 * g.sdir[1], R[2] + t2 * g.sdir[2]], rr = Math.hypot(...Rr); if (rr > 1.24 && rr < 2.27 && ring) { const ri = Math.floor((rr - 1.239) / 1.031 * (ring.w - 1)) * 4 + 3; sh *= 1 - 0.75 * ring.d[ri] / 255; } }
       }
@@ -1306,6 +1306,11 @@ function renderSphere(id, D, J, e, withRings) {
       r = tr * sh; gg = tg * sh; bb = tb * sh; a = 255;
       if (lun) { const k = 1737.4 / AU_KM, f = shadowAt(lun, [lun.gc[0] + R[0] * k, lun.gc[1] + R[1] * k, lun.gc[2] + R[2] * k]); if (f) { r *= f[0]; gg *= f[1]; bb *= f[2]; } }
       const edge = clamp((1 - Math.hypot(x, y * (oP * oP < 0.99 ? 1 : 1))) * rpx, 0, 1); a = 255 * Math.min(1, edge * 1.5 + 0.0001);
+      if (id === 'moon' && g.sdir) {                // only the sunlit part is drawn; the night side lets the sky show through
+        const mu0 = dot(n, g.sdir), w = Math.max(0.012, 1.2 / rpx), t = clamp((mu0 + w * 0.3) / w, 0, 1), af = t * t * (3 - 2 * t);
+        if (af < 1) { const kk = 1 / Math.max(af, 0.05); r = Math.min(255, r * kk); gg = Math.min(255, gg * kk); bb = Math.min(255, bb * kk); }
+        a *= af;
+      }
     }
     if (ring && Math.abs(oP) > 1e-4) {
       const t = -qp / oP, Rr = [Q0[0] + t * o[0], Q0[1] + t * o[1], Q0[2] + t * o[2]], rr = Math.hypot(...Rr);
@@ -1952,8 +1957,9 @@ function drawClouds() {
   cgl.drawArrays(cgl.TRIANGLE_STRIP, 0, 4);
   // read back how opaque the cloud is in front of the Sun (a small patch, averaged)
   const sp = F.sun.alt > -3 ? proj(F.sun.az, F.sun.alt) : null;
-  const prevA = CLOUD_SUN.a; CLOUD_SUN.a = null;
-  if (sp && sp[0] >= 0 && sp[0] < W && sp[1] >= 0 && sp[1] < H) {
+  const prevA = CLOUD_SUN.a, nowP = performance.now();
+  if (nowP - (CLOUD_SUN.p || 0) < 450 && Math.abs(CLOUD_SUN.t - F.t.getTime()) < 60000) { /* sampled recently: reading pixels back stalls the GPU */ }
+  else if (CLOUD_SUN.p = nowP, CLOUD_SUN.a = null, sp && sp[0] >= 0 && sp[0] < W && sp[1] >= 0 && sp[1] < H) {
     const n = 7, gx = clamp(Math.round(sp[0] * gd) - 3, 0, cgc.width - n), gy = clamp(cgc.height - 1 - Math.round(sp[1] * gd) - 3, 0, cgc.height - n);
     const px = new Uint8Array(n * n * 4); cgl.readPixels(gx, gy, n, n, cgl.RGBA, cgl.UNSIGNED_BYTE, px);
     let s = 0; for (let i = 3; i < px.length; i += 4) s += px[i];
@@ -2889,11 +2895,18 @@ function aimAt(o) {
 /* ================= align (device orientation) ================= */
 // Sensor readings only set a target direction; the main loop eases the view toward it every frame,
 // so the chart moves smoothly even when the sensor reports at 10-20 Hz or jitters.
-let oriV = null, oriT = null, gotOri = false, absSeen = false, oriSensor = null;
-function setOriTarget(v) {
-  const n = Math.hypot(v[0], v[1], v[2]); if (!n) return;
-  oriT = [v[0] / n, v[1] / n, v[2] / n]; gotOri = true;
+let oriV = null, oriT = null, gotOri = false, absSeen = false, oriSensor = null, iosOff = null;
+// v: where the back of the phone points, u: where the top of the screen points (both East-North-Up)
+function setOriTarget(v, u) {
+  const n = Math.hypot(v[0], v[1], v[2]), m = Math.hypot(u[0], u[1], u[2]); if (!n || !m) return;
+  oriT = [v[0] / n, v[1] / n, v[2] / n, u[0] / m, u[1] / m, u[2] / m]; gotOri = true;
   if (!oriV) { oriV = oriT.slice(); applyOri(); }
+}
+// the top of the screen, turned for landscape: device +Y, or +-X when the screen is rotated
+function screenUp(X, Y) {
+  const so = ((screen.orientation && screen.orientation.angle) || (typeof window.orientation === 'number' ? window.orientation : 0)) * D2R;
+  const c = Math.cos(so), s = Math.sin(so);
+  return [c * Y[0] + s * X[0], c * Y[1] + s * X[1], c * Y[2] + s * X[2]];
 }
 function onOri(e) {
   if (!alignOn || oriSensor) return;
@@ -2901,25 +2914,37 @@ function onOri(e) {
   if (e.type === 'deviceorientationabsolute') absSeen = true;
   let a = e.alpha, b = e.beta, g = e.gamma;
   if (b == null) return;
-  if (e.webkitCompassHeading != null) a = 360 - e.webkitCompassHeading;
+  if (e.webkitCompassHeading != null) {
+    // iOS: alpha is smooth but not tied to north; the compass heading is, but jumps when the phone is raised past
+    // upright. Learn the offset between them while the phone is held fairly flat, then keep using it.
+    const off = n180(360 - e.webkitCompassHeading - a);
+    if (Math.abs(b) < 65 && Math.abs(g) < 50) iosOff = iosOff == null ? off : n360(iosOff + n180(off - iosOff) * 0.08);
+    a = iosOff == null ? 360 - e.webkitCompassHeading : a + iosOff;
+  }
   const A = a * D2R, B = b * D2R, G = g * D2R;
   const cA = cos(A), sA = sin(A), cB = cos(B), sB = sin(B), cG = cos(G), sG = sin(G);
-  setOriTarget([-(cG * sA * sB + cA * sG), -(sA * sG - cA * cG * sB), -(cB * cG)]);
+  const X = [cA * cG - sA * sB * sG, sA * cG + cA * sB * sG, -cB * sG], Y = [-sA * cB, cA * cB, sB];
+  setOriTarget([-(cG * sA * sB + cA * sG), -(sA * sG - cA * cG * sB), -(cB * cG)], screenUp(X, Y));
 }
 function applyOri() {
-  const so = (screen.orientation && screen.orientation.angle) || 0;
-  V.alt = clamp(Math.asin(clamp(oriV[2], -1, 1)) * R2D, -30, 90);
-  if (Math.hypot(oriV[0], oriV[1]) > 1e-4) V.az = n360(Math.atan2(oriV[0], oriV[1]) * R2D + so);
+  // heading from the back of the phone when it looks at the horizon, and from the top of the screen when it looks up
+  // (or down): near the zenith the back vector alone has no stable direction, so the view would flip east-west
+  const sa = clamp(oriV[2], -1, 1), alt = Math.asin(sa), ca = Math.cos(alt);
+  const hx = oriV[0] * ca - oriV[3] * sa, hy = oriV[1] * ca - oriV[4] * sa;
+  V.alt = clamp(alt * R2D, -30, 90);
+  if (Math.hypot(hx, hy) > 1e-4) V.az = n360(Math.atan2(hx, hy) * R2D);
   dirty = true;
 }
 function stepOri(dt) { // called from the main loop
   if (!alignOn || !oriT || !oriV) return;
-  const d = Math.acos(clamp(oriV[0] * oriT[0] + oriV[1] * oriT[1] + oriV[2] * oriT[2], -1, 1)) * R2D;
+  const d = Math.max(Math.acos(clamp(oriV[0] * oriT[0] + oriV[1] * oriT[1] + oriV[2] * oriT[2], -1, 1)),
+    Math.acos(clamp(oriV[3] * oriT[3] + oriV[4] * oriT[4] + oriV[5] * oriT[5], -1, 1))) * R2D;
   if (d < 0.004) return;
   const tau = d > 6 ? 45 : d > 1.5 ? 85 : 150; // follow fast moves quickly, calm small jitter
   const k = 1 - Math.exp(-Math.min(dt, 100) / tau);
-  const v = oriV.map((x, i) => x + (oriT[i] - x) * k), n = Math.hypot(...v);
-  oriV = v.map(x => x / n); applyOri();
+  const v = oriV.slice(0, 3).map((x, i) => x + (oriT[i] - x) * k), u = oriV.slice(3).map((x, i) => x + (oriT[i + 3] - x) * k);
+  const n = Math.hypot(...v), m = Math.hypot(...u);
+  oriV = [...v.map(x => x / n), ...u.map(x => x / m)]; applyOri();
 }
 function startOriSensor() { // Generic Sensor API: steady 60 Hz quaternions where available (Chrome on Android)
   if (!('AbsoluteOrientationSensor' in window)) return;
@@ -2928,7 +2953,8 @@ function startOriSensor() { // Generic Sensor API: steady 60 Hz quaternions wher
     sn.addEventListener('reading', () => {
       if (!alignOn) return; oriSensor = sn;
       const [x, y, z, w] = sn.quaternion; // device back (-Z) in East-North-Up
-      setOriTarget([-2 * (x * z + w * y), -2 * (y * z - w * x), -(1 - 2 * (x * x + y * y))]);
+      const X = [1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y)], Y = [2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x)];
+      setOriTarget([-2 * (x * z + w * y), -2 * (y * z - w * x), -(1 - 2 * (x * x + y * y))], screenUp(X, Y));
     });
     sn.addEventListener('error', () => { try { sn.stop(); } catch (e) { } if (oriSensor === sn) oriSensor = null; });
     sn.start(); oriSensor = null; startOriSensor.sn = sn;
@@ -2941,7 +2967,7 @@ async function setAlign(on) {
         const r = await DeviceOrientationEvent.requestPermission(); if (r !== 'granted') { toast(_T('방향 센서 권한이 필요해요')); return; }
       }
     } catch (e) { toast(_T('방향 센서를 켤 수 없어요')); return; }
-    alignOn = true; gotOri = false; oriV = null; oriT = null; oriSensor = null;
+    alignOn = true; gotOri = false; oriV = null; oriT = null; oriSensor = null; iosOff = null;
     addEventListener('deviceorientationabsolute', onOri); addEventListener('deviceorientation', onOri);
     startOriSensor();
     toast(_T('폰 뒷면을 하늘로 향해 보세요'));
