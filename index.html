@@ -2567,17 +2567,29 @@ function v3Init() {
   cv.addEventListener('wheel', e => { e.preventDefault(); V3.dist = clamp(V3.dist * Math.exp(e.deltaY * 0.0012), 1.45, 9); V3.idle = performance.now() + 4000; }, { passive: false });
   return true;
 }
+// The maps ship as data: URLs in data/tex3d.js (loaded on first use). An image file opened from disk (file://) would
+// count as another origin and WebGL refuses it, which left every globe a plain grey ball.
+let v3Pack = null;
+function v3LoadPack() {
+  if (window.TEX3D) return Promise.resolve();
+  if (!v3Pack) v3Pack = new Promise(res => { const s = document.createElement('script'); s.src = 'data/tex3d.js'; s.onload = res; s.onerror = res; document.head.appendChild(s); });
+  return v3Pack;
+}
 function v3Tex(name, cb) {
   const gl = V3.gl; if (V3.tex[name]) return cb(V3.tex[name]);
-  const im = new Image();
-  im.onload = () => {
-    const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    V3.tex[name] = t; cb(t);
-  };
-  im.onerror = () => { const fb = window.TEX && TEX[name]; if (fb && im.src.indexOf('data:') !== 0) im.src = fb; else cb(null); };
-  im.src = 'img/tex3d/' + name + '.webp';
+  v3LoadPack().then(() => {
+    const im = new Image();
+    im.onload = () => {
+      try {
+        const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        V3.tex[name] = t; cb(t);
+      } catch (e) { console.warn('3D texture', name, e); cb(null); }
+    };
+    im.onerror = () => cb(null);
+    im.src = (window.TEX3D && TEX3D[name]) || ('img/tex3d/' + name + '.webp');
+  });
 }
 function open3D(o) {
   if (!can3D(o) || !v3Init()) { toast(_T('이 기기에서는 3D 보기를 쓸 수 없어요')); return; }
@@ -2586,7 +2598,7 @@ function open3D(o) {
   V3.tint = star ? BV_COL[bvIdx(o.bv)].match(/\w\w/g).map(h => parseInt(h, 16) / 255) : cfg.tint || [1, 1, 1];
   if (star) { const m = Math.max(...V3.tint); V3.tint = V3.tint.map(x => x / m); }
   $('#v3Name').textContent = o.ko || o.en || '';
-  const src = star ? _T('별 표면은 이 별의 색(분광형)에 맞춰 그린 상상도예요.') : o.kind === 'sun' ? _T('태양 표면: Solar System Scope (CC BY 4.0)') : _T('표면 지도: Solar System Scope (CC BY 4.0), NASA 자료 기반');
+  const src = star ? _T('별 표면은 이 별의 색(분광형)에 맞춰 그린 상상도예요.') : o.kind === 'sun' ? _T('태양 표면: Solar System Scope (CC BY 4.0) · 흑점 배치는 예시예요') : _T('표면 지도: Solar System Scope (CC BY 4.0), NASA 자료 기반');
   $('#v3Hint').innerHTML = `${_T('드래그해서 돌려 보고, 두 손가락이나 휠로 확대해 보세요')}<br><span style="opacity:.7">${src}</span>`;
   V3.el.style.display = 'block';
   v3Tex(cfg.tex, t => { V3.texOK = t; });
