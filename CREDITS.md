@@ -144,3 +144,22 @@ Forecast data: Open-Meteo.com (CC BY 4.0), fetched live in the browser.
 ## Light pollution (v10)
 
 Sky brightness for your location comes from David Lorenz's Light Pollution Atlas 2025 (djlorenz.github.io/astronomy/lp), a re-calculation of Cinzano's World Atlas of Artificial Night Sky Brightness using 2025 VIIRS annual night-lights data from the Earth Observation Group, Payne Institute, Colorado School of Mines. Tiles covering South Korea are bundled in `data/lp_kr.js`; other regions are fetched on demand. The atlas gives zenith brightness, not the Bortle scale: Sky Align converts it to an approximate Bortle class.
+
+## More deep-sky objects and dwarf planets (v11)
+
+- 534 additional nebulae, star clusters, planetary nebulae, dark nebulae and galaxies: positions, types, magnitudes, sizes and English common names from OpenNGC by Mattia Verga (github.com/mattiaverga/OpenNGC), CC BY-SA 4.0. A few Sharpless/LDN/Barnard objects were added by hand from their catalogue positions. Korean names were written for Sky Align.
+- Their pictures are DSS2 colour cut-outs (STScI/Caltech/AAO, served by CDS hips2fits), contrast-stretched for nebulae.
+- Pluto: J2000 mean elements from JPL (Standish, "Keplerian Elements for Approximate Positions of the Major Planets"). Eris, Haumea and Makemake: orbital elements from Stellarium's `data/ssystem_minor.ini` (GPL-2.0+).
+- Pluto photo: NASA/JHUAPL/SwRI, "Pluto in True Color" (PIA19857), New Horizons 2015 — public domain.
+- Weather: Open-Meteo blends KMA, JMA, ECMWF, GFS and DWD ICON models (data CC BY 4.0).
+
+## Faint stars (v12)
+
+- 862,345 extra stars down to magnitude 11 (`data/stars_ext/`, loaded only when you zoom in): Big Sky Catalog v0.4.1 by Steve Berardi (github.com/steveberardi/bigsky), MIT licence, compiled from the Hipparcos, Tycho-1 and Tycho-2 catalogues (ESA; Høg et al. 2000).
+- Sirius photo: DSS2 colour (STScI/Caltech/AAO, via CDS), with its saturated plate core repainted as a smooth star image.
+
+## Eclipses, 3D view and comets (v14)
+
+- Sun and Moon positions (topocentric) and the eclipse search use astronomy-engine v2.1.19 by Don Cross (github.com/cosinekitty/astronomy), MIT License — `lib/astronomy.browser.min.js`.
+- 3D surface maps in `img/tex3d/`: Solar System Scope (solarsystemscope.com/textures), CC BY 4.0, based on NASA mission data; downloaded from Wikimedia Commons. Star surfaces in the 3D view are an artist's impression tinted by colour index.
+- The corona, Earth's-shadow colours and comet tails are drawn procedurally by Sky Align.
