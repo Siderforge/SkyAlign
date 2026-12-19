@@ -1162,9 +1162,10 @@ function drawComet(o, e, p, vis, pxPerDeg, J) {
   const im = COMET_IMG.img;
   if (il > comaPx * 1.2 && im.complete && im.naturalWidth) {
     const end = ionQ[ionQ.length - 1], ux = end[0] - x, uy = end[1] - y, th = Math.atan2(ux, -uy);
-    const h = il * 0.95, w = h * im.naturalWidth / im.naturalHeight;
+    // fainter comets: a shorter, paler tail; only bright ones get the full, vivid plume
+    const kL = clamp(0.3 + (6.5 - e.mag) * 0.14, 0.25, 1), h = il * 0.95 * kL, w = h * im.naturalWidth / im.naturalHeight * (0.75 + 0.25 * kL);
     ctx.save(); ctx.translate(x, y); ctx.rotate(th); ctx.scale(COMET_IMG.side, 1);
-    ctx.globalAlpha = clamp(ta * 1.25, 0, 1); ctx.drawImage(im, -w * 0.51, -h * 0.985, w, h); ctx.restore();
+    ctx.globalAlpha = clamp(vis * (0.3 + 0.7 * night) * clamp(0.12 + (7 - e.mag) * 0.12, 0.1, 0.8), 0, 1); ctx.drawImage(im, -w * 0.51, -h * 0.985, w, h); ctx.restore();
   }
   // coma: compact, very bright, faintly blue-green, around a star-like false nucleus
   blob(x, y, comaPx * 3, '120,220,200', alpha * 0.1);
@@ -1253,7 +1254,7 @@ function bodyGeometry(id, J, e) {
 function renderSphere(id, D, J, e, withRings) {
   const ext = withRings ? 2.35 : 1, size = Math.max(4, Math.round(D * ext));
   const lun = id === 'moon' ? lunarNow(J) : null;
-  const key = `${id}|${size}|${Math.floor(J * 1440 / (lun ? 1 : lapse ? 20 : 2))}`;
+  const key = `${id}|${size}|${Math.floor(J * 1440 / (lun ? (lapse ? 3 : 1) : lapse ? 20 : id === 'moon' ? 6 : 2))}`;
   if (sphereCache.has(key)) return sphereCache.get(key);
   if (sphereCache.size > 24) sphereCache.clear();
   const g = bodyGeometry(id, J, e), tex = TEXD[g.tex], ring = withRings ? TEXD.rings : null;
@@ -1505,7 +1506,7 @@ function draw(forShot) {
     const ang = 2 * Math.atan(B[0] / ((o.kind === 'moon' ? e.km : e.dist * AU_KM))) * R2D; // apparent diameter (deg)
     let Dpx = ang * pxPerDeg * (2 / (1 + dot(FM.c, v)));
     const isBig = o.kind === 'moon' || o.kind === 'sun';
-    if (isBig) { if (o.kind === 'sun') sunDraw = { x: p[0], y: p[1], k: Math.max(1, 15 / Dpx) }; Dpx = Math.max(Dpx, 15); }
+    if (isBig) { if (o.kind === 'sun') sunDraw = { x: p[0], y: p[1], k: Math.max(1, 15 / Dpx), R: Math.max(Dpx, 15) / 2 }; Dpx = Math.max(Dpx, 15); }
     if (o.kind === 'moon' && F.sol && sunDraw && sunDraw.k > 1) {   // the Sun was drawn larger than life: scale the Moon's offset the same way
       const k = sunDraw.k; Dpx = ang * pxPerDeg * (2 / (1 + dot(FM.c, v))) * k; p = [sunDraw.x + (p[0] - sunDraw.x) * k, sunDraw.y + (p[1] - sunDraw.y) * k];
     }
@@ -1546,11 +1547,22 @@ function draw(forShot) {
         labelDy = R2 + 6;
       } else {
       const rings = o.id === 'saturn';
-      const Dr = Math.min(Dpx, o.kind === 'moon' ? 460 : 340);
+      if (o.kind === 'moon' && (F.sol || (e.elong < 4 && F.saEff > -2))) {
+        if (F.sol && sunDraw) {
+          ctx.save();
+          if (F.dim < 0.75) { ctx.beginPath(); ctx.arc(sunDraw.x, sunDraw.y, sunDraw.R + 0.5, 0, 7); ctx.clip(); }
+          ctx.fillStyle = '#030406'; ctx.beginPath(); ctx.arc(x, y, Dpx / 2, 0, 7); ctx.fill(); ctx.restore();
+          drawEclBead(x, y, sunDraw.x, sunDraw.y, sunDraw.R);
+        }
+        labelDy = Dpx / 2 + 6; hits.push([x, y, o, 5]); return;
+      }
+      // render the globe at a few fixed sizes and scale the bitmap: zooming no longer re-renders it every step, and while
+      // the view moves or time runs fast a smaller bitmap is used, so the frame rate stays smooth
+      const cap = (interacting || lapse) ? (o.kind === 'moon' ? 240 : 200) : (o.kind === 'moon' ? 460 : 340);
+      const Dr = Math.min(cap, Math.max(4, Math.pow(2, Math.ceil(Math.log2(Dpx) * 3) / 3)));
       const sc = renderSphere(o.id, Dr, J, e, rings), k = Dpx / Dr;
       ctx.save(); ctx.translate(x, y); ctx.rotate(screenAngleOfNorth(v)); ctx.scale(k, k);
       ctx.drawImage(sc, -sc.width / 2, -sc.height / 2); ctx.restore();
-      if (o.kind === 'moon' && F.sol && sunDraw) drawEclBead(x, y, sunDraw.x, sunDraw.y, Dpx / 2 * (F.sol.rs / F.sol.rm));
       labelDy = Dpx / 2 * (rings ? 1.2 : 1) + 6;
       }
     } else {
@@ -2440,9 +2452,22 @@ function playEclipse(it) {
   setTimeout(() => { if (anim) anim.to.fov = fov; else { V.fov = fov; dirty = true; } }, 30);
   const dur = it.end - it.start + 2 * lead, speed = it.type === 'solar' ? Math.round(dur / 40000) : Math.round(dur / 45000);
   setLapse(Math.max(60, speed)); eclPlay = { end: it.end.getTime() + lead, it };
-  toast(`${_T('{0} 재생 중 · 시간 패널에서 멈출 수 있어요', eclTitle(it))}`);
+  eclBar(true, it);
 }
-function eclTick() { if (eclPlay && simNow().getTime() > eclPlay.end) { setLapse(0); eclPlay = null; } }
+function eclTick() { if (eclPlay && simNow().getTime() > eclPlay.end) stopEclipse(); }
+function stopEclipse() { setLapse(0); eclPlay = null; eclBar(false); }
+// a bar above the dock while an eclipse plays: what is playing, and a button to stop
+function eclBar(show, it) {
+  let b = document.getElementById('eclBar');
+  if (!b) {
+    b = document.createElement('div'); b.id = 'eclBar';
+    b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 96px);z-index:30;display:none;align-items:center;gap:10px;padding:8px 8px 8px 16px;border-radius:999px;background:rgba(8,12,26,.82);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(255,196,107,.35);color:var(--text);font-size:13px;white-space:nowrap';
+    b.innerHTML = `<span id="eclBarTxt"></span><button class="chip amber on" id="eclStop">${_T('그만 보기')}</button>`;
+    document.body.appendChild(b); b.querySelector('#eclStop').onclick = stopEclipse;
+  }
+  if (show) b.querySelector('#eclBarTxt').textContent = `${_T('{0} 재생 중', eclTitle(it))}`;
+  b.style.display = show ? 'flex' : 'none';
+}
 const _lunN = { J: 0, v: null };
 function lunarNow(J) { if (Math.abs(_lunN.J - J) > 1e-5) { _lunN.J = J; _lunN.v = lunarEcl(J); } return _lunN.v; }
 // The Sun during a solar eclipse: a true-size disc (the Moon is drawn over it next), its glare shrinking as it is
@@ -2837,7 +2862,7 @@ function loop(now) {
     V.fov = Math.exp(Math.log(anim.from.fov) + (Math.log(anim.to.fov) - Math.log(anim.from.fov)) * e);
     dirty = true; if (p >= 1) anim = null;
   }
-  if (track && !alignOn && now - lastTrack > 250) {
+  if (track && !alignOn && (lapse || now - lastTrack > 250)) {
     lastTrack = now; frameData(); setupFrame(F.lst, S.lat);
     const aa = selAltAz(track, F.J);
     if (aa && isFinite(aa.az)) { if (anim) { anim.to.az = aa.az; anim.to.alt = Math.max(aa.alt, -20); } else { V.az = aa.az; V.alt = Math.max(aa.alt, -20); } dirty = true; }
@@ -2858,7 +2883,7 @@ $('#timePill').onclick = () => { $('#layers').classList.remove('open'); $('#time
 $('#layersBtn').onclick = () => { $('#timePanel').classList.remove('open'); $('#layers').classList.toggle('open'); };
 $('#nowBtn').onclick = () => { setLapse(0); setOffset(0); };
 $$('[data-shift]').forEach(b => b.onclick = () => setOffset(offsetMs + (+b.dataset.shift) * 60000));
-function setLapse(v) { lapse = v; $$('#lapse .chip').forEach(c => c.classList.toggle('on', +c.dataset.speed === v)); syncTimeInputs(); dirty = true; }
+function setLapse(v) { if (!v && eclPlay) { eclPlay = null; eclBar(false); } lapse = v; $$('#lapse .chip').forEach(c => c.classList.toggle('on', +c.dataset.speed === v)); syncTimeInputs(); dirty = true; }
 $$('#lapse .chip').forEach(c => c.onclick = () => setLapse(+c.dataset.speed));
 function applyInputs() {
   const [y, mo, d] = $('#dateIn').value.split('-').map(Number), [h, mi] = ($('#timeIn').value || '0:0').split(':').map(Number);
