@@ -1,7 +1,7 @@
 // SkyAlign service worker: opens instantly and works offline after the first visit.
 // The page itself is fetched from the network first (so updates show up), everything else is served from the cache
 // at once and refreshed in the background.
-const CACHE = 'skyalign-v14.7';
+const CACHE = 'skyalign-v14.8';
 const CORE = ['./', 'index.html', 'data/stars.js', 'data/catalog.js', 'data/textures.js', 'data/cmphoto.js', 'data/names_i18n.js',
   'data/i18n.js', 'data/stars_ext_index.js', 'lib/satellite.min.js', 'lib/astronomy.browser.min.js', 'manifest.webmanifest', 'img/icon-192.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting())); });

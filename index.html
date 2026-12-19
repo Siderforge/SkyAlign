@@ -72,6 +72,8 @@ svg{display:block}
 /* layers panel */
 .layers{position:fixed;right:12px;top:calc(62px + var(--safe-t));z-index:19;width:250px;background:var(--card);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid var(--line);border-radius:22px;padding:10px;transform:translateY(-12px);opacity:0;pointer-events:none;transition:.25s}
 .layers.open{transform:none;opacity:1;pointer-events:auto}
+.layers{max-height:min(202px,58vh);overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch;scrollbar-width:thin;-webkit-mask-image:linear-gradient(#000 calc(100% - 26px),transparent);mask-image:linear-gradient(#000 calc(100% - 26px),transparent)}
+.layers.atEnd{-webkit-mask-image:none;mask-image:none}
 .toggle{display:flex;align-items:center;justify-content:space-between;padding:9px 8px;font-size:14px;border-radius:12px}
 .toggle:hover{background:rgba(255,255,255,.04)}
 .sw{width:40px;height:24px;border-radius:12px;background:#2a3358;position:relative;transition:.2s;flex:none}
@@ -2968,6 +2970,8 @@ function renderLayers() {
   $('#lpRange2').oninput = e => { S.lpAuto = false; setBortle(+e.target.value); };
 }
 renderLayers();
+// the layer list shows about four rows and scrolls; the fade at the bottom goes away once you reach the end
+$('#layers').addEventListener('scroll', e => { const l = e.target; l.classList.toggle('atEnd', l.scrollTop + l.clientHeight >= l.scrollHeight - 4); }, { passive: true });
 let toastT; function toast(s) { const t = $('#toast'); t.textContent = s; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2600); }
 
 /* ================= pages ================= */
