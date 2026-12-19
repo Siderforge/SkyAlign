@@ -96,6 +96,12 @@ svg{display:block}
 .hud b{color:var(--text);font-weight:600}
 .zoomctl{position:fixed;right:14px;bottom:calc(100px + var(--safe-b));z-index:10;display:flex;flex-direction:column;gap:8px}
 .zoomctl .iconbtn{width:40px;height:40px}
+.arbtn{font:700 13px/1 system-ui,sans-serif;letter-spacing:.5px}
+.arbtn.on{background:var(--mint);color:var(--ink)}
+#arVid{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;display:none;background:#000}
+body.ar #arVid{display:block}
+body.ar #glsky,body.ar #cloudsky{display:none!important}
+body.ar #glsky{background:transparent}
 
 body.hassel .zoomctl,body.hassel .hud{opacity:0;pointer-events:none}
 .zoomctl,.hud{transition:opacity .2s,bottom .3s}
@@ -286,6 +292,7 @@ body.hassel .nextchip{opacity:.0;pointer-events:none}
 </style>
 </head>
 <body>
+<video id="arVid" playsinline muted autoplay></video>
 <canvas id="glsky"></canvas>
 <canvas id="sky"></canvas>
 <canvas id="cloudsky"></canvas>
@@ -325,6 +332,7 @@ body.hassel .nextchip{opacity:.0;pointer-events:none}
 <div class="wxhint" id="wxhint"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M7 18h10a4 4 0 0 0 .5-7.97A6 6 0 0 0 6.1 11.2 3.5 3.5 0 0 0 7 18z"/></svg><span>현재 날씨를 반영할 수 있는 모드가 있어요.</span><em>켜기</em></div>
 <button class="nextchip" id="nextChip" style="display:none"></button>
 <div class="zoomctl">
+  <button class="iconbtn arbtn" id="arBtn" title="AR">AR</button>
   <button class="iconbtn" id="zin" title="확대"><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
   <button class="iconbtn" id="zout" title="축소"><svg width="18" height="18" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
 </div>
@@ -510,6 +518,7 @@ let offsetMs = 0, lapse = 0;
 const simNow = () => new Date(Date.now() + offsetMs);
 const V = { az: 180, alt: 30, fov: 95 };
 let dirty = true, sel = null, alignOn = false, anim = null;
+const AR = { on: false, stream: null, fov0: null, camLong: 65 };   // AR camera mode; camLong: typical phone main camera, long side (deg)
 
 /* ================= astronomy core ================= */
 const jdOf = d => d.getTime() / DAY + 2440587.5;
@@ -1015,7 +1024,9 @@ addEventListener('resize', resize); resize();
 const horVec = (az, alt) => [cd(alt) * sd(az), cd(alt) * cd(az), sd(alt)];
 function setupFrame(lst, lat) {
   const a0 = V.alt * D2R, z0 = V.az * D2R;
-  const cH = [cos(a0) * sin(z0), cos(a0) * cos(z0), sin(a0)], rH = [cos(z0), -sin(z0), 0], uH = [-sin(a0) * sin(z0), -sin(a0) * cos(z0), cos(a0)];
+  const cH = [cos(a0) * sin(z0), cos(a0) * cos(z0), sin(a0)], rH0 = [cos(z0), -sin(z0), 0], uH0 = [-sin(a0) * sin(z0), -sin(a0) * cos(z0), cos(a0)];
+  const ro = (V.roll || 0) * D2R, cr = cos(ro), sr = sin(ro);          // roll: only used in AR, where the screen turns with the phone
+  const uH = uH0.map((x, i) => cr * x + sr * rH0[i]), rH = rH0.map((x, i) => cr * x - sr * uH0[i]);
   const sL = sd(lst), cL = cd(lst), sp = sd(lat), cp = cd(lat);
   const Em = [-sL, cL, 0], Nm = [-sp * cL, -sp * sL, cp], Um = [cp * cL, cp * sL, sp];
   const row = h => [0, 1, 2].map(i => h[0] * Em[i] + h[1] * Nm[i] + h[2] * Um[i]);
@@ -1271,10 +1282,10 @@ function bodyGeometry(id, J, e) {
   const sdir = id === 'sun' ? null : norm([sunG[0] - bodyG[0], sunG[1] - bodyG[1], sunG[2] - bodyG[2]]);
   return { v, P, Xb, Yb, sdir, f: B[1], R: B[0], tex: B[6] };
 }
-function renderSphere(id, D, J, e, withRings) {
+function renderSphere(id, D, J, e, withRings, full) {   // full: the Moon's night side is kept as a dim disc (detail pictures)
   const ext = withRings ? 2.35 : 1, size = Math.max(4, Math.round(D * ext));
   const lun = id === 'moon' ? lunarNow(J) : null;
-  const key = `${id}|${size}|${Math.floor(J * 1440 / (lun ? (lapse ? 3 : 1) : lapse ? 20 : id === 'moon' ? 6 : 2))}`;
+  const key = `${id}|${full ? 'f' : ''}${size}|${Math.floor(J * 1440 / (lun ? (lapse ? 3 : 1) : lapse ? 20 : id === 'moon' ? 6 : 2))}`;
   if (sphereCache.has(key)) return sphereCache.get(key);
   if (sphereCache.size > 24) sphereCache.clear();
   const g = bodyGeometry(id, J, e), tex = TEXD[g.tex], ring = withRings ? TEXD.rings : null;
@@ -1298,7 +1309,7 @@ function renderSphere(id, D, J, e, withRings) {
       let sh;
       const mu = Math.max(0, dot(n, o));
       if (!g.sdir) sh = 0.45 + 0.55 * Math.pow(mu, 0.6);
-      else { const mu0 = dot(n, g.sdir); sh = mu0 > 0 ? (id === 'moon' || id === 'mercury' ? 2 * mu0 / (mu0 + mu + 1e-3) * 0.9 : Math.pow(mu0, 0.8)) : 0; sh += id === 'moon' ? 0 : 0.01; }
+      else { const mu0 = dot(n, g.sdir); sh = mu0 > 0 ? (id === 'moon' || id === 'mercury' ? 2 * mu0 / (mu0 + mu + 1e-3) * 0.9 : Math.pow(mu0, 0.8)) : 0; sh += id === 'moon' ? (full ? 0.11 : 0) : 0.01; }
       if (withRings && g.sdir && dot(n, g.sdir) > 0 && Math.abs(sP) > 1e-3) { // ring shadow on the globe
         const t2 = -dot(R, g.P) / sP; if (t2 > 0) { const Rr = [R[0] + t2 * g.sdir[0], R[1] + t2 * g.sdir[1], R[2] + t2 * g.sdir[2]], rr = Math.hypot(...Rr); if (rr > 1.24 && rr < 2.27 && ring) { const ri = Math.floor((rr - 1.239) / 1.031 * (ring.w - 1)) * 4 + 3; sh *= 1 - 0.75 * ring.d[ri] / 255; } }
       }
@@ -1306,7 +1317,7 @@ function renderSphere(id, D, J, e, withRings) {
       r = tr * sh; gg = tg * sh; bb = tb * sh; a = 255;
       if (lun) { const k = 1737.4 / AU_KM, f = shadowAt(lun, [lun.gc[0] + R[0] * k, lun.gc[1] + R[1] * k, lun.gc[2] + R[2] * k]); if (f) { r *= f[0]; gg *= f[1]; bb *= f[2]; } }
       const edge = clamp((1 - Math.hypot(x, y * (oP * oP < 0.99 ? 1 : 1))) * rpx, 0, 1); a = 255 * Math.min(1, edge * 1.5 + 0.0001);
-      if (id === 'moon' && g.sdir) {                // only the sunlit part is drawn; the night side lets the sky show through
+      if (id === 'moon' && g.sdir && !full) {                // only the sunlit part is drawn; the night side lets the sky show through
         const mu0 = dot(n, g.sdir), w = Math.max(0.012, 1.2 / rpx), t = clamp((mu0 + w * 0.3) / w, 0, 1), af = t * t * (3 - 2 * t);
         if (af < 1) { const kk = 1 / Math.max(af, 0.05); r = Math.min(255, r * kk); gg = Math.min(255, gg * kk); bb = Math.min(255, bb * kk); }
         a *= af;
@@ -1343,7 +1354,7 @@ function draw(forShot) {
   const pxPerDeg = scale * D2R;
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   hits = [];
-  const glOK = glDraw(); drawClouds();
+  const glOK = AR.on ? true : glDraw(); if (!AR.on) drawClouds();
   if (glOK) ctx.clearRect(0, 0, W, H);
   else {
     const day = clamp((sun.alt + 10) / 16, 0, 1);
@@ -1614,7 +1625,8 @@ function draw(forShot) {
   // --- satellites
   if (S.sats && SATS.length) drawSats();
   // --- ground
-  if (S.ground) drawGround();
+  if (AR.on) drawArHorizon();
+  else if (S.ground) drawGround();
   ctx.textAlign = 'center'; ctx.textBaseline = 'top';
   for (let az = 0; az < 360; az += 15) {
     const p = proj(az, 0), q = proj(az, -0.8); if (!p || !q) continue;
@@ -1701,6 +1713,10 @@ function drawGalilean(v, e, J, Dpx, x, y) {
     if (S.labels && span > 60) { ctx.font = '11px Pretendard, system-ui'; ctx.fillStyle = 'rgba(233,237,255,.8)'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.fillText(m.ko, p[0], p[1] - r - 3); }
     hits.push([p[0], p[1], { kind: 'gmoon', ko: m.ko, id: m.id, parent: 'jupiter' }, 3]);
   }
+}
+function drawArHorizon() {
+  ctx.save(); ctx.strokeStyle = 'rgba(124,245,209,.55)'; ctx.lineWidth = 1.2; ctx.setLineDash([6, 6]); ctx.beginPath();
+  const pts = []; for (let a = 0; a <= 360; a += 2) pts.push(proj(a, 0, 0.05)); polyline(pts); ctx.stroke(); ctx.restore();
 }
 function drawGround() {
   const a = proj(V.az - 90, 0), b = proj(V.az, 0), c = proj(V.az + 90, 0), test = proj(V.az, -3);
@@ -2927,6 +2943,14 @@ function onOri(e) {
   setOriTarget([-(cG * sA * sB + cA * sG), -(sA * sG - cA * cG * sB), -(cB * cG)], screenUp(X, Y));
 }
 function applyOri() {
+  if (AR.on) {   // AR: aim exactly where the camera looks, and turn the chart with the phone
+    const sa = clamp(oriV[2], -1, 1), alt = Math.asin(sa);
+    const az = Math.hypot(oriV[0], oriV[1]) > 2e-3 ? Math.atan2(oriV[0], oriV[1]) : Math.atan2(-oriV[3], -oriV[4]);
+    const r0 = [Math.cos(az), -Math.sin(az), 0], u0 = [-sa * Math.sin(az), -sa * Math.cos(az), Math.cos(alt)];
+    V.alt = alt * R2D; V.az = n360(az * R2D);
+    V.roll = Math.atan2(oriV[3] * r0[0] + oriV[4] * r0[1] + oriV[5] * r0[2], oriV[3] * u0[0] + oriV[4] * u0[1] + oriV[5] * u0[2]) * R2D;
+    dirty = true; return;
+  }
   // heading from the back of the phone when it looks at the horizon, and from the top of the screen when it looks up
   // (or down): near the zenith the back vector alone has no stable direction, so the view would flip east-west
   const sa = clamp(oriV[2], -1, 1), alt = Math.asin(sa), ca = Math.cos(alt);
@@ -2973,13 +2997,44 @@ async function setAlign(on) {
     toast(_T('폰 뒷면을 하늘로 향해 보세요'));
     setTimeout(() => { if (alignOn && !gotOri) { toast(_T('이 기기에서는 방향 센서를 쓸 수 없어요. 드래그로 둘러보세요')); setAlign(false); } }, 2500);
   } else {
-    alignOn = false;
+    alignOn = false; if (AR.on) setAR(false);
     removeEventListener('deviceorientationabsolute', onOri); removeEventListener('deviceorientation', onOri);
     if (startOriSensor.sn) { try { startOriSensor.sn.stop(); } catch (e) { } startOriSensor.sn = null; } oriSensor = null;
   }
   $('#alignBtn').classList.toggle('on', alignOn); dirty = true;
 }
-$('#alignBtn').onclick = () => { closePages(); setAlign(!alignOn); };
+$('#alignBtn').onclick = () => { closePages(); if (AR.on) setAR(false); setAlign(!alignOn); };
+
+/* ================= AR: the camera picture behind the chart ================= */
+function arFov() {   // chart scale that matches the camera picture as it is cropped to fill the screen
+  const v = $('#arVid'), vw = v.videoWidth, vh = v.videoHeight; if (!vw || !vh) return;
+  const s = Math.max(W / vw, H / vh), f = Math.max(vw, vh) * s / 2 / Math.tan(AR.camLong / 2 * D2R);
+  V.fov = 4 * Math.atan(Math.min(W, H) / (4 * f)) * R2D; dirty = true;
+}
+async function setAR(on) {
+  if (on === AR.on) return;
+  if (on) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast(location.protocol === 'https:' ? _T('카메라를 켤 수 없어요') : _T('AR은 https 주소에서만 쓸 수 있어요')); return; }
+    const camP = navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+    if (!alignOn) setAlign(true);                       // asked in the same tap, so iOS shows both permission prompts
+    let st; try { st = await camP; } catch (e) { toast(_T('카메라를 켤 수 없어요')); return; }
+    AR.on = true; AR.stream = st; AR.fov0 = V.fov;
+    const v = $('#arVid'); v.srcObject = st; v.onloadedmetadata = () => { v.play().catch(() => { }); arFov(); };
+    document.body.classList.add('ar'); $('#arBtn').classList.add('on');
+    toast(_T('AR 모드: 폰을 하늘로 들어 보세요'));
+  } else {
+    AR.on = false; V.roll = 0;
+    if (AR.stream) AR.stream.getTracks().forEach(t => t.stop()); AR.stream = null;
+    const v = $('#arVid'); v.srcObject = null;
+    document.body.classList.remove('ar'); $('#arBtn').classList.remove('on');
+    if (AR.fov0) V.fov = AR.fov0;
+    if (alignOn) setAlign(false);
+  }
+  dirty = true;
+}
+$('#arBtn').onclick = () => { closePages(); setAR(!AR.on); };
+addEventListener('resize', () => { if (AR.on) setTimeout(arFov, 50); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && AR.on) setAR(false); });
 
 /* ================= main loop ================= */
 let lastT = performance.now(), lastTick = 0, lastSelRedraw = 0, lastMove = 0;
@@ -3088,7 +3143,7 @@ function texBall(c, x, y, r, texId, lightLeft) { // simple orthographic globe fo
 }
 function drawBodyArt(c, o, x, y, D) { // real lighting & orientation for the current time, north up
   const J = jdOf(simNow()), e = eqOf(o, J), rings = o.id === 'saturn';
-  const sc = renderSphere(o.id, Math.round(D), J, e, rings);
+  const sc = renderSphere(o.id, Math.round(D), J, e, rings, true);
   c.drawImage(sc, x - sc.width / 2, y - sc.height / 2);
 }
 function drawStarArt(c, x, y, r, bv) {
