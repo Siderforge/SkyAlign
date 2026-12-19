@@ -2484,8 +2484,8 @@ function drawEclSun(x, y, R2, Dpx) {
   if (Dpx >= 60 && SUN_WL.cv) {
     const v = F.sun.e && norm(F.sun.e.geq), P = vec(BODY.sun[2], BODY.sun[3]), p0 = projV(v, -2), p1 = projV(norm([v[0] + P[0] * 1e-4, v[1] + P[1] * 1e-4, v[2] + P[2] * 1e-4]), -2);
     const rot = p0 && p1 ? Math.atan2(p1[0] - p0[0], -(p1[1] - p0[1])) : 0;
-    ctx.fillStyle = '#fffdf6'; ctx.beginPath(); ctx.arc(x, y, R2, 0, 7); ctx.fill();
-    ctx.save(); ctx.beginPath(); ctx.arc(x, y, R2, 0, 7); ctx.clip(); ctx.translate(x, y); ctx.rotate(rot); ctx.globalCompositeOperation = 'multiply'; ctx.drawImage(SUN_WL.cv, -R2 * 1.03, -R2 * 1.03, R2 * 2.06, R2 * 2.06); ctx.restore();
+    ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(x, y, R2, 0, 7); ctx.fill();
+    ctx.save(); ctx.beginPath(); ctx.arc(x, y, R2, 0, 7); ctx.clip(); ctx.translate(x, y); ctx.rotate(rot); ctx.globalCompositeOperation = 'multiply'; ctx.globalAlpha = 0.45; ctx.drawImage(SUN_WL.cv, -R2 * 1.03, -R2 * 1.03, R2 * 2.06, R2 * 2.06); ctx.restore();
   } else {
     const g = ctx.createRadialGradient(x, y, 0, x, y, R2); g.addColorStop(0, '#fffefa'); g.addColorStop(0.8, '#fffaf0'); g.addColorStop(1, '#f6e8cf');
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, R2, 0, 7); ctx.fill();
