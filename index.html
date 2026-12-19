@@ -2379,13 +2379,19 @@ function shadowAt(L, P) {
   const perp = Math.hypot(P[0] - along * L.a[0], P[1] - along * L.a[1], P[2] - along * L.a[2]);
   const th = Math.atan2(perp, along) * R2D;
   if (th >= L.rp) return null;
-  if (th <= L.ru) {                            // umbra: sunlight bent through the Earth's atmosphere - copper red
-    const k = th / L.ru, lift = 0.4 + 0.6 * k * k;
-    const edgeBlue = Math.max(0, (k - 0.9) / 0.1);          // the ozone layer gives a thin turquoise fringe at the edge
-    return [0.62 * lift + 0.05 * edgeBlue, 0.2 * lift + 0.12 * edgeBlue, 0.09 * lift + 0.16 * edgeBlue];
-  }
-  const t = (th - L.ru) / (L.rp - L.ru), f = 0.12 + 0.88 * Math.pow(t, 0.75);  // penumbra: part of the Sun hidden
-  return [f + (1 - f) * 0.06, f * 0.96, f * 0.92];
+  // umbra: sunlight bent through the Earth's atmosphere - a dim copper red, darker toward the middle. Its edge is
+  // fairly crisp (only ~2% of its radius soft) and clearly darker than the penumbra just outside it.
+  const soft = L.ru * 0.02;
+  const k = Math.min(th, L.ru) / L.ru, lift = 0.5 + 0.5 * k * k;
+  const edgeBlue = Math.max(0, (k - 0.93) / 0.07);           // the ozone layer gives a thin turquoise fringe at the edge
+  const um = [0.5 * lift + 0.04 * edgeBlue, 0.15 * lift + 0.09 * edgeBlue, 0.06 * lift + 0.12 * edgeBlue];
+  // penumbra: part of the Sun hidden - a smooth grey shading that deepens toward the umbra
+  const t = clamp((th - L.ru) / (L.rp - L.ru), 0, 1), f = 0.42 + 0.58 * Math.pow(t, 0.7);
+  const pe = [f, f * 0.98, f * 0.96];
+  if (th <= L.ru - soft) return um;
+  if (th >= L.ru + soft) return pe;
+  const w = (th - (L.ru - soft)) / (2 * soft);
+  return um.map((v, i) => v + (pe[i] - v) * w);
 }
 // Corona for a total solar eclipse: a pearly glow with streamers, drawn once per eclipse and size
 const CORONA = { key: '', cv: null };
