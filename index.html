@@ -905,7 +905,7 @@ let gl = null, glProg = null, glU = {}, glTex = null, glReady = false;
   if (!gl) return;
   const vs = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
   const fs = `precision highp float;
-uniform vec2 uRes;uniform float uDpr,uScale,uMWk,uLP,uDay,uTw,uSA,uEcl;uniform vec3 uR,uU,uC,uRH,uUH,uCH,uSun;uniform sampler2D uMW;
+uniform vec2 uRes;uniform float uDpr,uScale,uMWk,uLP,uDay,uTw,uSA,uEcl,uSunK;uniform vec3 uR,uU,uC,uRH,uUH,uCH,uSun;uniform sampler2D uMW;
 void main(){
   float X=(gl_FragCoord.x/uDpr-uRes.x*.5)/uScale, Y=(gl_FragCoord.y/uDpr-uRes.y*.5)/uScale;
   float r2=X*X+Y*Y; vec3 d=vec3(4.*X,4.*Y,4.-r2)/(4.+r2);
@@ -933,7 +933,7 @@ void main(){
   // eclipse: the sky darkens overhead while a ring of twilight colours stays on every horizon (light from outside the shadow)
   col+=uEcl*uEcl*(vec3(1.,.62,.36)*exp(-hp*7.)*.32+vec3(.25,.3,.45)*exp(-hp*2.5)*.06);
   float hiDay=smoothstep(4.,18.,uSA);
-  col+=uDay*vec3(1.,.99,.96)*(pow(cs,2500.)*.22+pow(cs,40.)*.16*(.4+.6*hiDay)+pow(cs,6.)*.05*hiDay);
+  col+=uDay*vec3(1.,.99,.96)*(pow(cs,2500.)*.22*uSunK+pow(cs,40.)*.16*(.4+.6*hiDay)*uSunK+pow(cs,6.)*.05*hiDay*(.35+.65*uSunK));
   col+=(1.-uDay)*uLP*(vec3(.30,.22,.15)*exp(-hp*6.5)+vec3(.045,.045,.06));
   float ra=degrees(atan(e.y,e.x)), dec=degrees(asin(clamp(e.z,-1.,1.)));
   vec3 mw=texture2D(uMW,vec2(fract((90.-ra)/360.),(90.-dec)/180.)).rgb;
@@ -949,7 +949,7 @@ void main(){
     glProg = gl.createProgram(); gl.attachShader(glProg, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(glProg, sh(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(glProg); gl.useProgram(glProg);
     const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(glProg, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    ['uRes', 'uDpr', 'uScale', 'uMWk', 'uLP', 'uDay', 'uTw', 'uSA', 'uEcl', 'uR', 'uU', 'uC', 'uRH', 'uUH', 'uCH', 'uSun', 'uMW'].forEach(n => glU[n] = gl.getUniformLocation(glProg, n));
+    ['uRes', 'uDpr', 'uScale', 'uMWk', 'uLP', 'uDay', 'uTw', 'uSA', 'uEcl', 'uSunK', 'uR', 'uU', 'uC', 'uRH', 'uUH', 'uCH', 'uSun', 'uMW'].forEach(n => glU[n] = gl.getUniformLocation(glProg, n));
     glTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, glTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, 1, 1, 0, gl.RGB, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0]));
     glReady = true;
@@ -973,7 +973,7 @@ function glDraw() {
   gl.uniform2f(glU.uRes, W, H); gl.uniform1f(glU.uDpr, glc.width / W); gl.uniform1f(glU.uScale, scale);
   gl.uniform1f(glU.uMWk, S.mw ? mwVis() * F.night * clamp(0.35 + 0.65 * (V.fov - 4) / 36, 0.35, 1) : 0); gl.uniform1f(glU.uLP, (S.bortle - 1) / 8);
   const day = clamp((sa + 8) / 14, 0, 1); gl.uniform1f(glU.uDay, day * day * (3 - 2 * day));
-  gl.uniform1f(glU.uSA, F.dim > 0.05 ? F.sun.alt : sa); gl.uniform1f(glU.uEcl, F.dim * (F.sun.alt > -1 ? 1 : 0));
+  gl.uniform1f(glU.uSA, F.dim > 0.05 ? F.sun.alt : sa); gl.uniform1f(glU.uEcl, F.dim * (F.sun.alt > -1 ? 1 : 0)); gl.uniform1f(glU.uSunK, F.sunK ?? 1);
   gl.uniform1f(glU.uTw, sa > -18 && sa < 8 ? clamp(1 - Math.abs(sa + 3) / 13, 0, 1) : 0);
   ['r', 'u', 'c'].forEach(k => gl.uniform3fv(glU['u' + k.toUpperCase()], FM[k]));
   gl.uniform3fv(glU.uRH, FM.rH); gl.uniform3fv(glU.uUH, FM.uH); gl.uniform3fv(glU.uCH, FM.cH); gl.uniform3fv(glU.uSun, sunH);
@@ -1082,11 +1082,14 @@ function frameData() {
   const sol = sun.alt > -2 ? solarEcl(sun.e, moon.e) : null, dim = eclDim(sol);
   const saEff = sun.alt > -9 ? sun.alt - dim * (sun.alt + 9) : sun.alt;   // an eclipse darkens the day like a setting Sun
   F = { t, J, lst, sun, moon, pls, sol, dim, saEff, night: clamp((-saEff - 2) / 12, 0, 1) };
+  F.cld = typeof sunCloud === 'function' && sun.alt > -2 ? sunCloud(t.getTime()) : 0;
+  F.sunK = 1 - 0.94 * smooth01((F.cld - 0.08) / 0.82);   // how much direct sunlight gets through the clouds
 }
 function polyline(pts) {
   let open = false;
   for (const p of pts) { if (!p) { open = false; continue; } if (!open) { ctx.moveTo(p[0], p[1]); open = true; } else ctx.lineTo(p[0], p[1]); }
 }
+const smooth01 = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
 const lerpC = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
 const starLimit = () => {
   let lim = nelm() - (V.fov > 60 ? 0.9 : 0.4) + 2.3 * Math.log10(Math.max(1, 70 / V.fov));
@@ -1243,6 +1246,7 @@ function placeSunLive() {
   el.style.width = el.style.height = S2 + 'px';
   el.style.clipPath = `circle(${(rImg - 1.5) / 512 * 100}% at 50% 50%)`;
   el.style.transform = `translate(${x - S2 / 2}px,${y - S2 / 2}px) rotate(${rot}rad)`;
+  el.style.opacity = (0.12 + 0.88 * (F.sunK ?? 1)).toFixed(2);
   el.style.display = 'block'; return true;
 }
 
@@ -1533,11 +1537,12 @@ function draw(forShot) {
           // near the horizon the air reddens and dims the Sun: the blaze turns gold, then orange-red, and shrinks to a disc
           const lowT = clamp((8 - aa.alt) / 9, 0, 1), lt = lowT * lowT * (3 - 2 * lowT);
           const cIn = lerpC([255, 255, 255], [255, 196, 120], Math.pow(lt, 1.4)).join(','), cOut = lerpC([255, 253, 245], [255, 160, 85], lt).join(',');
-          const core = Math.max(R2 * (1.25 - 0.2 * lt), 13 - 6 * lt), out = Math.max(R2 * (6 - 2 * lt), 110 - 30 * lt);
+          const sk = F.sunK ?? 1, ck = 0.35 + 0.65 * sk;
+          const core = Math.max(R2 * (1.25 - 0.2 * lt), (13 - 6 * lt) * ck), out = Math.max(R2 * (6 - 2 * lt), (110 - 30 * lt) * (0.55 + 0.45 * sk));
           const g = ctx.createRadialGradient(x, y, 0, x, y, out), c = core / out;
-          g.addColorStop(0, `rgba(${lerpC([255, 255, 255], [255, 238, 200], lt).join(',')},1)`); g.addColorStop(c * 0.7, `rgba(${cIn},1)`);
+          g.addColorStop(0, `rgba(${lerpC([255, 255, 255], [255, 238, 200], lt).join(',')},${sk.toFixed(3)})`); g.addColorStop(c * 0.7, `rgba(${cIn},${sk.toFixed(3)})`);
           // outside the core the halo falls off smoothly (no visible rim) so it melts into the sky colour
-          const a0 = 0.72 + 0.2 * lt;
+          const a0 = (0.72 + 0.2 * lt) * (0.25 + 0.75 * sk);
           for (let i = 0; i <= 12; i++) { const t = i / 12, rr = c + (1 - c) * t, f = Math.exp(-((rr - c) / (1 - c)) * 5.5) * (1 - t * t);
             g.addColorStop(rr, `rgba(${lerpC(cIn.split(',').map(Number), cOut.split(',').map(Number), Math.min(1, t * 3)).join(',')},${(a0 * f).toFixed(4)})`); }
           ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, out, 0, 7); ctx.fill();
@@ -1547,7 +1552,7 @@ function draw(forShot) {
           if (aa.alt > -0.3) sunOv = { x, y, D: Dpx, rot, dist: e.dist };   // below the horizon the ground must cover it
           if (!sunOv || !placeSunLive()) {
             ctx.save(); ctx.beginPath(); ctx.arc(x, y, R2, 0, 7); ctx.clip(); ctx.translate(x, y); ctx.rotate(rot);
-            ctx.drawImage(SUN_WL.cv, -R2, -R2, Dpx, Dpx); ctx.restore();
+            ctx.globalAlpha = 0.12 + 0.88 * (F.sunK ?? 1); ctx.drawImage(SUN_WL.cv, -R2, -R2, Dpx, Dpx); ctx.restore();
           }
         }
         labelDy = R2 + 6;
@@ -1852,6 +1857,15 @@ function wxAt(t) {  // linear interpolation between the hourly values around tim
   for (const k in a) o[k] = typeof a[k] === 'number' && typeof b[k] === 'number' ? (k === 'wdir' ? a[k] + n180(b[k] - a[k]) * f : a[k] + (b[k] - a[k]) * f) : a[k];
   return o;
 }
+const CLOUD_SUN = { t: 0, a: null };
+function sunCloud(t) {
+  if (!S.weather || !cgl) return 0;
+  const w = wxAt(t); if (!w || !(w.cloud > 1)) return 0;
+  const lo = (w.low ?? w.cloud) / 100, mi = (w.mid ?? 0) / 100, hi = (w.high ?? 0) / 100;
+  if (CLOUD_SUN.a != null && Math.abs(CLOUD_SUN.t - t) < 30 * 60000) return clamp(CLOUD_SUN.a / 0.9, 0, 1);
+  const c = 1 - (1 - lo * 0.95) * (1 - mi * 0.85) * (1 - hi * 0.45);
+  return clamp(c * 1.12, 0, 1);
+}
 function wxText(t) {
   if (!S.weather) return '';
   if (WX.state === 'loading') return _T('날씨 불러오는 중');
@@ -1891,7 +1905,8 @@ void main(){
   a*=smoothstep(-.012,.01,h.z);
   float cs=max(dot(normalize(h),uSun),0.), cm=max(dot(normalize(h),uMoonDir),0.);
   vec3 night=vec3(.055,.057,.066)+uLP*vec3(.30,.20,.10)+uMoon*(vec3(.10,.11,.13)+vec3(.25)*pow(cm,8.));
-  vec3 dayc=mix(vec3(.62,.66,.72),vec3(.95,.95,.96),.5+.5*cs)+vec3(1.,.8,.6)*pow(cs,20.)*.3;
+  float thick=smoothstep(.45,.95,a);                                // a thick deck lets little of the Sun's glow through
+  vec3 dayc=mix(vec3(.62,.66,.72),vec3(.95,.95,.96),(.5+.5*cs)*(1.-.35*thick))+vec3(1.,.8,.6)*pow(cs,20.)*.3*(1.-.7*thick);
   vec3 col=mix(night,dayc,uDay);
   float shade=1.-.35*lo*mi;                              // denser cloud = darker base
   a=min(a*1.15,.97);
@@ -1925,6 +1940,16 @@ function drawClouds() {
   cgl.uniform3fv(cU.uRH, FM.rH); cgl.uniform3fv(cU.uUH, FM.uH); cgl.uniform3fv(cU.uCH, FM.cH);
   cgl.uniform3fv(cU.uSun, horVec(F.sun.az, F.sun.alt)); cgl.uniform3fv(cU.uMoonDir, mAA ? horVec(mAA.az, mAA.alt) : [0, 0, 1]);
   cgl.drawArrays(cgl.TRIANGLE_STRIP, 0, 4);
+  // read back how opaque the cloud is in front of the Sun (a small patch, averaged)
+  const sp = F.sun.alt > -3 ? proj(F.sun.az, F.sun.alt) : null;
+  const prevA = CLOUD_SUN.a; CLOUD_SUN.a = null;
+  if (sp && sp[0] >= 0 && sp[0] < W && sp[1] >= 0 && sp[1] < H) {
+    const n = 7, gx = clamp(Math.round(sp[0] * gd) - 3, 0, cgc.width - n), gy = clamp(cgc.height - 1 - Math.round(sp[1] * gd) - 3, 0, cgc.height - n);
+    const px = new Uint8Array(n * n * 4); cgl.readPixels(gx, gy, n, n, cgl.RGBA, cgl.UNSIGNED_BYTE, px);
+    let s = 0; for (let i = 3; i < px.length; i += 4) s += px[i];
+    const na = s / (n * n * 255); if (prevA != null && Math.abs(na - prevA) > 0.08) dirty = true;   // a cloud drifting over the Sun: redraw its glare
+    CLOUD_SUN.a = na; CLOUD_SUN.t = F.t.getTime();
+  }
   lastCloud = performance.now();
 }
 
