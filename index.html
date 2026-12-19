@@ -4,8 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#05070f">
-<meta name="description" content="Sky Align: 폰을 하늘에 맞추면 별과 행성, 별자리를 알려주는 웹 전자성도">
-<title>Sky Align · 전자성도</title>
+<meta name="description" content="by Siderforge, 전자성도">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="SkyAlign">
+<meta property="og:title" content="SkyAlign">
+<meta property="og:description" content="by Siderforge, 전자성도">
+<meta property="og:url" content="https://siderforge.github.io/SkyAlign/">
+<meta property="og:image" content="https://siderforge.github.io/SkyAlign/img/icon-512.png">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="SkyAlign">
+<meta name="twitter:description" content="by Siderforge, 전자성도">
+<meta name="apple-mobile-web-app-title" content="SkyAlign">
+<title>SkyAlign</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" href="img/icon-192.png">
 <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
@@ -459,7 +469,7 @@ function translateDom(root) {
     if (tr !== key) n.nodeValue = raw.replace(raw.trim(), tr);
   });
   root.querySelectorAll('[placeholder],[aria-label],[title],[alt]').forEach(el => ['placeholder', 'aria-label', 'title', 'alt'].forEach(a => { const v = el.getAttribute(a); if (v && H.test(v)) el.setAttribute(a, _T(v)); }));
-  document.title = _T('Sky Align · 전자성도');
+  document.title = 'SkyAlign';
 }
 translateDom(document.body);
 if (LANG !== 'ko') {
